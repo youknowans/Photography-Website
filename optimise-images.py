@@ -24,7 +24,8 @@ What it reads from each export (fill these in Lightroom's Metadata panel):
                               files have none (or to correct ones that do). It wins over
                               what is inside the file. One photo per line:
                                   name | caption | place | keywords
-    Lens, f/, shutter, ISO -> settings line under the caption (from camera EXIF)
+    Camera, lens, focal length, f/, shutter, ISO
+                         ->  settings line under the caption (from camera EXIF)
 
 Usage:
     python3 optimise-images.py            # process new or re-exported photos, rebuild photos.js
@@ -176,18 +177,43 @@ def read_details(known: set) -> tuple:
     return out, problems
 
 
+def camera_name(make: str, model: str, lens: str) -> str:
+    """'FUJIFILM' + 'X-T2' -> 'Fujifilm X-T2'. Returns '' if the file names no model, or
+    if the lens name already includes the camera, as phones do."""
+    if not model or model.lower() in lens.lower():
+        return ""
+    brand = make.split()[0] if make else ""            # 'NIKON CORPORATION' -> 'NIKON'
+    if brand and brand.lower() in lens.lower() and lens.lower().endswith("camera"):
+        return ""                                      # 'SM-S928B' is 'Samsung Galaxy ... Rear Wide Camera'
+    if not brand or model.lower().startswith(brand.lower()):
+        name = model                                   # 'Canon EOS R6' already has its brand
+    else:
+        name = f"{brand.capitalize() if brand.isupper() or brand.islower() else brand} {model}"
+    return name
+
+
 def read_settings(path: Path) -> str:
-    """Lens | aperture, shutter | ISO from the camera EXIF, e.g.
-    'XF56mmF1.2 R | f/2.8, 1/250s | ISO 160'. Serial numbers are never read."""
+    """Camera | lens | focal length, aperture, shutter | ISO from the camera EXIF, e.g.
+    'Fujifilm X-T2 | XF56mmF1.2 R | 56mm, f/2.8, 1/250s | ISO 160'. Parts the file does
+    not have are left out. Serial numbers, owner names and GPS are never read."""
     try:
         with Image.open(path) as im:
-            ex = im.getexif().get_ifd(0x8769)          # Exif sub-IFD
+            exif = im.getexif()
+            ex = exif.get_ifd(0x8769)                  # Exif sub-IFD
     except Exception:
         return ""
+    make, model = (str(exif.get(tag, "")).strip("\x00 ") for tag in (0x010F, 0x0110))  # Make, Model
     lens = str(ex.get(0xA434, "")).strip("\x00 ")     # LensModel
     f, t, iso = ex.get(0x829D), ex.get(0x829A), ex.get(0x8827)  # FNumber, ExposureTime, ISO
 
+    try:
+        focal = float(ex.get(0x920A) or 0)             # FocalLength, in mm
+    except (TypeError, ValueError, ZeroDivisionError):
+        focal = 0
+
     exposure = []
+    if focal > 0:                                      # 0 or unreadable means not recorded
+        exposure.append(f"{round(focal, 1):g}mm")
     if f:
         exposure.append(f"f/{float(f):g}")
     if t:
@@ -195,7 +221,7 @@ def read_settings(path: Path) -> str:
         exposure.append(f"1/{round(1 / t)}s" if 0 < t < 1 else f"{t:g}s")
     if isinstance(iso, (tuple, list)):
         iso = iso[0] if iso else None
-    parts = [lens, ", ".join(exposure), f"ISO {iso}" if iso else ""]
+    parts = [camera_name(make, model, lens), lens, ", ".join(exposure), f"ISO {iso}" if iso else ""]
     return " | ".join(p for p in parts if p)
 
 
@@ -248,7 +274,8 @@ HEADER = """/*
   pixels, so the page knows each photo's shape), date (capture date, used only
   to keep the newest first), alt (Lightroom Caption),
   place (City, Country), category (Keywords, space separated; one tab each),
-  settings (Lens | aperture, shutter | ISO, read from the camera data).
+  settings (Camera | lens | focal length, aperture, shutter | ISO, read from
+  the camera data; parts the file does not have are left out).
 */
 """
 
@@ -298,6 +325,7 @@ def main() -> None:
     previous = read_photos_js()                    # read before anything is rewritten
     sources = sorted(p for p in FULL.rglob("*") if p.is_file() and p.suffix.lower() in ACCEPT and not p.name.startswith("."))
 
+    old_settings = {e["file"]: e.get("settings", "") for e in previous}
     entries, seen, problems = [], {}, []
     for src in sources:
         name = slug(src.stem) + ".webp"
@@ -318,7 +346,8 @@ def main() -> None:
         with Image.open(THUMB / name) as t:            # the grid lays tiles out from this shape
             w, h = t.size
         entries.append({"file": name, "w": w, "h": h, "alt": meta["alt"], "place": meta["place"],
-                        "category": " ".join(meta["tags"]), "settings": read_settings(src),
+                        "category": " ".join(meta["tags"]),
+                        "settings": read_settings(src) or old_settings.get(name, ""),  # export without camera data
                         "date": meta["date"] or read_exif_date(src)})
 
     # Photos already on the site whose original is no longer in images/full stay
