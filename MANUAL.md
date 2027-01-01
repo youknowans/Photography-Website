@@ -23,8 +23,8 @@ Everything comes from Lightroom; you never edit `photos.js` by hand.
 1. In Lightroom's **Metadata** panel, fill in:
    - **Caption**: a plain description, used as alt text for screen readers ("Figure in a red jacket dwarfed by a turquoise ice cave").
    - **City** and **Country** in the **Image** section (not the Contact section, which is your own address).
-   - **Keywords**: one per category, e.g. `travel, hike, landscape`. Each keyword becomes a filter tab.
-2. Export at high quality: JPEG quality 90 to 100, sRGB, full resolution (or at least 3000 px on the long edge). Set **Metadata** to "All Metadata" or "All Except Camera & Camera Raw Info". "Copyright Only" strips the caption and keywords.
+   - **Keywords**: one per category, e.g. `travel, landscape`. Each keyword becomes a filter tab.
+2. Export at high quality: JPEG quality 90 to 100, sRGB, full resolution (or at least 3000 px on the long edge). Set **Metadata** to "All Metadata", so the camera, lens and focal length come through with the caption, place and keywords. Don't use "All Except Camera & Camera Raw Info", which removes the camera details, or "Copyright Only", which strips the caption and keywords. Your GPS position and camera serial number stay private: the export never leaves your computer, and step 5 leaves them out of the web copies.
 3. Export into `images/full/` (subfolders are fine). It is git-ignored, so originals never leave your computer.
 4. Run `python3 -m pip install --user pillow` once, then `python3 optimise-images.py`.
 5. The script makes a 1000 px grid image and a 2560 px lightbox image (converted to sRGB, all metadata including GPS removed), then rewrites `public/js/photos.js`, newest capture date first. It warns about any photo with no caption or keywords.
